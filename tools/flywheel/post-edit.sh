@@ -10,12 +10,17 @@ set -uo pipefail
 f=$(grep -o '"file_path"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')
 case $f in *.go) ;; *) exit 0 ;; esac
 [ -f "$f" ] || exit 0
+# Files outside the project are not ours to judge (no go.mod to vet against).
+case $f in "${CLAUDE_PROJECT_DIR:-$PWD}"/*) ;; *) exit 0 ;; esac
 
 if out=$(gofmt -l "$f") && [ -n "$out" ]; then
   echo "unformatted: $f (run gofmt -w)" >&2
   exit 2
 fi
 if ! out=$(cd "$(dirname "$f")" && go vet . 2>&1); then
+  # A directory that is all build-tagged (tools.go, a go:build ignore
+  # generator) has no default-build package; go vet ./... skips it, so do we.
+  case $out in *"build constraints exclude all Go files"*) exit 0 ;; esac
   echo "go vet failed for $(dirname "$f"):" >&2
   echo "$out" >&2
   exit 2
