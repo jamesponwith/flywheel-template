@@ -1,7 +1,7 @@
 # 0002. AI review runs locally in pre-push, not in CI
 
 Date: 2026-08-02
-Status: accepted
+Status: superseded by agentic-flywheel ADR 0013 (review runs inside /flywheel-next, not in a git hook)
 
 ## Context
 

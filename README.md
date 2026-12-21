@@ -19,7 +19,8 @@ agent) into the full workflow.
 
 - `CLAUDE.md` — agent conventions: intent sources, ponytail, test style, commit protocol
 - `SPEC.md` + `docs/adr/` — where intent lives (Intent)
-- `lefthook.yml` — pre-commit: gofmt, vet, short tests, <10s (Build); pre-push: local AI review (Validate)
+- `lefthook.yml` — pre-commit: gofmt, vet, short tests, <10s (Build)
+- `tools/flywheel/post-edit.sh` — PostToolUse hook: gofmt + vet on every `.go` file an agent edits (Build)
 - `.github/workflows/pr.yml` — lint + unit gate, no green no merge (Validate)
 - `.claude/settings.json` — hooks: `bd prime` on session start, fmt+vet on stop
 - `.github/workflows/release.yml` + `.goreleaser.yaml` — semver tag → binaries +
