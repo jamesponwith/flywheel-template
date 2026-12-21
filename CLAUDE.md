@@ -15,13 +15,14 @@ Operate → Learn.
 - No new dependency without an ADR justifying it.
 - Test-first; table-driven tests (see `main_test.go` for the shape).
 - Deliberate shortcuts get a `// ponytail:` comment naming the ceiling and the upgrade path.
+- Every edit to a `.go` file is checked on the spot (gofmt + go vet on its package,
+  `tools/flywheel/post-edit.sh`); a failure comes back to you before the next edit.
 - Pre-commit (lefthook) runs gofmt, go vet, `go test -short` — keep the whole hook under 10s.
 
 ## Commit protocol
 
 - Small commits, imperative subject, reference the bead ID: `bd-12: add retry backoff`.
 - Never bypass a failing pre-commit hook. If a gate gets skipped twice, delete it or automate it.
-- Pre-push runs a local AI review (ponytail-review) — advisory findings, read them before opening the PR.
 - PRs merge only on a green Validate pipeline; the human is the final approver.
 
 ## Running in production (Operate)
@@ -47,5 +48,6 @@ Operate → Learn.
   with a comment rather than papering over a red gate.
 - The beads database is the source of truth; `.beads/*.jsonl` are local exports, never committed.
   Run `bd dolt push` after closing beads so the durable copy on origin stays current.
-- `/flywheel-review` runs the three-lens panel at pre-push and records every
-  finding, including rejected ones, in `.flywheel/review.jsonl`.
+- `/flywheel-review` runs the three-lens panel inside `/flywheel-next` (and on
+  demand) and records every finding, including rejected ones, in
+  `.flywheel/review.jsonl`. There is no pre-push review (agentic-flywheel ADR 0013).
