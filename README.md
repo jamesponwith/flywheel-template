@@ -20,6 +20,8 @@ agent) into the full workflow.
 - `CLAUDE.md` — agent conventions: intent sources, ponytail, test style, commit protocol
 - `SPEC.md` + `docs/adr/` — where intent lives (Intent)
 - `lefthook.yml` — pre-commit: gofmt, vet, short tests, <10s (Build)
+- `tools/flywheel/push-guard.sh` — pre-push: refuses an agent's push to main or a tag; humans are never blocked (ADR 0003)
+- `tools/flywheel/outbox.sh` — how a builder hands over a change under `.claude/`, which it cannot write (ADR 0015)
 - `tools/flywheel/post-edit.sh` — PostToolUse hook: gofmt + vet on every `.go` file an agent edits (Build)
 - `.github/workflows/pr.yml` — lint + unit gate, no green no merge (Validate)
 - `.claude/settings.json` — hooks: `bd prime` on session start, fmt+vet on stop
