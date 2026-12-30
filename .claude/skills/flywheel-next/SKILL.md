@@ -29,13 +29,53 @@ attributable.
 
 ## 1. Identity
 
+**First read `.flywheel/run-context.json` in your worktree.** It is the only
+channel that reaches you: you cannot read your own environment — the sandbox
+refuses `/proc/self/environ` as "may expose secrets", and `env`, `printenv`,
+`awk ENVIRON[...]` and `node -e process.env` are all outside the allowlist.
+Two runs were lost discovering that, the second after the identity had been
+put in the environment specifically for it (fw-eoi, then fw-k8f).
+
+If `"solo": true`, **skip this whole section** — no registration, no
+reservation — and go straight to step 2. Say in your report that you ran solo.
+Reservations exist to stop two agents editing the same file; when you are the
+only builder that can be running there is no second agent, so a reservation
+buys nothing and has cost every run so far. `concurrent_builders` in the same
+file is where `solo` came from, so you can check the reasoning rather than
+trust the flag.
+
+If `"solo": false`, the rest of this section applies and **no reservation
+still means no edit**.
+
 Register with blackbird before acting (ADR 0004):
 
-- `blackbird_agent_register` with `project_key` = the repo's absolute path and
-  `agent_name` = `<repo>/builder`.
-- Reuse the stored `registration_token` if one exists so you resume the same
-  identity across restarts. It authenticates every later call as `agent_token`.
-- Never write that token into the repo or a worktree.
+- `blackbird_join` with `agent_name` = `<repo>/builder` and
+  `project_key` = **`$FLYWHEEL_PROJECT_KEY`** when the spawner set it. Do not
+  derive the path yourself: blackbird keys reservations by `project_key`, and
+  two agents that resolve the same repo differently — one through a symlink,
+  one not — get different keys and therefore **never conflict**, which is the
+  failure reservations exist to prevent, silently (fw-wb2.9). Fall back to the
+  repo's absolute path only if the variable is unset.
+- **Your identity is already in your environment.** `$FLYWHEEL_BLACKBIRD_AGENT`
+  and `$FLYWHEEL_BLACKBIRD_TOKEN` are set by the spawner. Pass them to
+  `blackbird_join` as `agent_name` and `registration_token`; every later call
+  takes the same token as `agent_token`. Use them and do not
+  go looking for a token file: the sandbox scopes your reads to the worktree,
+  ADR 0003 forbids you reading secrets, and the file is the coordinator's
+  business. A builder that went looking anyway got `UNAUTHENTICATED`, could
+  not reserve, and correctly refused to edit — stopping the whole run before
+  its first change (fw-eoi).
+- Only when both variables are unset: register with a **stable** name —
+  `<repo>/builder` — and persist the returned `registration_token` to
+  `$XDG_STATE_HOME/flywheel/<repo>-builder.token` (falling back to
+  `~/.local/state/flywheel/`). blackbird ties a name to its first token
+  permanently: a run that registers `<repo>/builder` and drops the token
+  **burns that name forever**, and the next run gets `UNAUTHENTICATED`. That
+  already happened once — the live store holds a `-v2` identity because of it
+  — and the workaround, inventing `<repo>/builder-<bead>` per run, fragments
+  the audit trail one identity at a time (fw-t7d).
+- If you cannot register and cannot reserve, **stop and say so**. Do not edit
+  without a reservation, and do not invent a per-run name to get moving.
 
 ## 2. Claim the work
 
@@ -67,18 +107,30 @@ implementations differ materially, **escalate rather than guess** (step 8).
 Decide which files you will touch, then reserve the *narrowest* selectors that
 cover them, before the first edit:
 
-- `blackbird_reservation_acquire`, `mode: exclusive`, `kind: exact` for single
-  files and `subtree` for directories, with a TTL matching your expected run.
-- `LEASE_CONFLICT` means another agent owns that ground. Do **not** wait, retry
+- `blackbird_claim`, `mode: exclusive`, one selector per path with `kind: exact`
+  for single files and `subtree` for directories, and `ttl_seconds` matching
+  your expected run. Every selector is taken or none is.
+- A result with `ok: false` means another agent owns that ground; it names the
+  holder. Do **not** wait, retry
   in a loop, or edit anyway: release what you hold, comment on the bead naming
   the conflict, unclaim it, and pick a different bead.
-- Renew before expiry if the work runs long. An expired lease means you no
+- Renew before expiry if the work runs long: call `blackbird_claim` again with
+  the same selector set. An expired lease means you no
   longer hold the ground — stop editing and re-acquire.
 
 No reservation, no edit. If blackbird is unreachable, that is a hard stop, not a
 reason to proceed unprotected.
 
 ## 5. Build it in a worktree
+
+**If the spawner started you, you are already in the worktree** and the branch
+`bead/<id>` already exists — check with `git rev-parse --abbrev-ref HEAD` before
+doing anything. Creating it again fails with *"a branch named 'bead/X' already
+exists"*, and working around that by picking a different branch name makes the
+spawner classify your run as **no-op** and write into the bead that you
+committed nothing, while your commits sit on the branch you renamed.
+
+Only when you are running by hand, outside a spawner:
 
 ```bash
 git worktree add ../<repo>-<bead-id> -b bead/<bead-id>
@@ -89,10 +141,28 @@ both. Work under the repo's standing conventions — ponytail discipline, stdlib
 first, test-first, no new dependency without an ADR, `// ponytail:` comments on
 deliberate shortcuts.
 
+## 5a. Deliverables under `.claude/` go through the outbox (ADR 0015)
+
+You cannot write under `.claude/`: the harness refuses the path in unattended
+sessions — any path *containing* `.claude/`, a mirror of it included — and no
+grant is reachable. Two runs were lost rediscovering that (fw-bu2, fw-ajl). Do
+not retry, and do not look for another way in: the block is deliberate; those
+files are your own leash.
+
+Instead, write the **full intended file** to `.flywheel/outbox/<path>`, which
+maps to `.claude/<path>` (e.g. `.flywheel/outbox/skills/flywheel-review/SKILL.md`
+for the review skill), and commit it like any other change.
+`tools/flywheel/outbox.sh status` lists what is pending and `outbox.sh diff`
+shows the real diff against the live files — quote that diff in the PR body,
+and say there that the human must run `tools/flywheel/outbox.sh apply` on the
+PR branch before merging, so the PR shows the applied change before it lands.
+Never run `apply` yourself: it refuses builder identities on purpose, and
+working around that refusal is a step-8 escalation, not an obstacle.
+
 ## 6. Run the gate
 
 The full local gate, exactly as a human would: pre-commit hooks (fmt, vet, short
-tests), then the complete suite, then the pre-push review.
+tests), then the complete suite. Review comes next, in 6a.
 
 **Never bypass a failing gate.** `--no-verify` is not available to you. A red
 gate you cannot make green is a step-8 outcome, not a step-7 one.
@@ -147,7 +217,8 @@ bd note <id> "PR #<n> opened: <one line>"
 tools/flywheel/guard.sh log bead.pr_opened bead=<id> pr=<n>
 ```
 
-Release every reservation and remove the worktree. **Do not merge the PR** — the
+Release every reservation (`blackbird_release` with the exact selector set
+you claimed; a partial set is rejected) and remove the worktree. **Do not merge the PR** — the
 human is the merge authority. Leave the bead open until the PR merges; a PR is
 not a closed bead.
 
@@ -161,7 +232,8 @@ green:
    what you tried.
 2. Release every reservation and remove the worktree.
 3. `tools/flywheel/guard.sh log bead.abandoned bead=<id> reason=<short>`
-4. Escalate to the human via a blackbird message (`escalate`, ack required).
+4. Escalate to the human via `blackbird_say` (`escalate`,
+   `acknowledgement_required: true`).
 
 Closing nothing is a correct outcome. Deleting a failing test to make the gate
 green, or opening a PR you know is wrong, is not.

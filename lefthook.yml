@@ -14,7 +14,17 @@ pre-commit:
     test:
       run: go test -short ./...
 
-# Validate assistant: local AI review before code leaves the machine — no CI minutes, no secrets.
-# ponytail: advisory (never blocks the push); flip to blocking if findings start getting ignored.
-# No AI review here (ADR 0013): an eight-minute agent task on a synchronous git
-# operation gets bypassed. Review runs inside /flywheel-next instead.
+# No AI review on pre-push (agentic-flywheel ADR 0013): an eight-minute agent
+# task on a synchronous git operation gets bypassed. Review runs inside
+# /flywheel-next instead.
+#
+# The only pre-push rule: refuse what ADR 0003 forbids an unattended agent
+# (pushing main or tags). Milliseconds, and a human at the terminal is never
+# blocked. A script, not a command: lefthook skips commands when no pushed file
+# matches, which would let a builder push straight to main.
+pre-push:
+  scripts:
+    "push-guard.sh":
+      # git passes the refs on stdin; without this the guard sees none.
+      use_stdin: true
+      runner: bash

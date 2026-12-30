@@ -1,6 +1,6 @@
 ---
 name: flywheel-review
-description: Review a diff through three independent lenses — correctness, security, and simplicity — merge the findings, and record every one in the review ledger. Use at pre-push, before opening a PR, or when asked to review changes in a flywheel repo. Advisory only; it never blocks and never merges.
+description: Review a diff through three independent lenses — correctness, security, and simplicity — merge the findings, and record every one in the review ledger. Use inside /flywheel-next before opening a PR, or when asked to review changes in a flywheel repo. Advisory only; it never blocks and never merges.
 ---
 
 # flywheel-review
@@ -8,9 +8,9 @@ description: Review a diff through three independent lenses — correctness, sec
 One reviewer has one set of blind spots. Three reviewers with *different briefs*
 have three smaller ones, and the overlap is where the real defects live.
 
-Replaces the single `ponytail-review` pre-push call. Still advisory — the human
-is the merge authority — and still bound by the pre-push time budget, because a
-slow hook is a skipped hook.
+Advisory: the human is the merge authority. It runs inside `/flywheel-next`,
+not in a git hook. An eight-minute review on pre-push got bypassed six times in
+one afternoon (ADR 0013).
 
 ## Run the lenses in parallel
 
@@ -78,7 +78,7 @@ prevent, and it has already happened once.
 ## Stay inside the budget
 
 Three lenses run concurrently should not cost much more wall-clock than one. If
-the hook gets slow enough that anyone is tempted to skip it, cut to two lenses
+the review gets slow enough that anyone is tempted to skip it, cut to two lenses
 rather than letting it be bypassed — a bypassed gate is worse than a smaller one
 (ADR 0001's standing rule).
 
